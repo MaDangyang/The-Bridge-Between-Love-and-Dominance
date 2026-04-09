@@ -1,0 +1,778 @@
+---
+title: "EGAsj+na+pa"
+author: "CLAY"
+date: "2025-03-11"
+output: html_document
+---
+
+# 一、前期准备
+
+## 1.1 导入包
+
+```{r}
+#rm(list = ls())
+#remove.packages("EGAnet")
+#remotes::install_version("EGAnet", version = "2.0.0")
+library("GPArotation")
+library(readxl)
+library(EGAnet)
+library(psychTools)
+library(dplyr)
+library(wTO)
+library(qgraph)
+library(bootnet)
+library(networktools)
+library(bruceR)
+library(flextable)
+library(ggplot2)
+```
+
+## 1.2 设置路径
+
+```{r}
+setwd('')
+```
+
+## 1.3 导入数据
+
+```{r}
+#overALL<-read_excel("827+1035Re1.xlsx")
+load('EGA+NA_sj+na+pa(final).RData')
+```
+
+# 二、数据预处理
+
+```{r}
+overall <- overALL%>% select(SJ1_1:SJ8_1,NA1_1:NA5_1,PA1_1:PA5_1)
+overall <- overall %>% 
+  select(SJ1_1:SJ8_1, NA1_1:NA5_1, PA1_1:PA5_1) %>%
+  rename(
+    SJ1 = SJ1_1, SJ2 = SJ2_1, SJ3 = SJ3_R_1, SJ4 = SJ4_1, 
+    SJ5 = SJ5_1, SJ6 = SJ6_1, SJ7 = SJ7_R_1, SJ8 = SJ8_1,
+    NA1 = NA1_1, NA2 = NA2_1, NA3 = NA3_1, NA4 = NA4_1, NA5 = NA5_1,
+    PA1 = PA1_1, PA2 = PA2_1, PA3 = PA3_1, PA4 = PA4_R_1, PA5 = PA5_1
+  )
+#查看数据内容
+apply(overall, 2, unique)
+```
+
+## 2.1 描述性统计
+
+```{r}
+##查看文件
+head(overall)
+##描述性统计
+summary(overall)
+Describe(overall)
+
+shapiro.test(as.numeric(overall$SJ1))
+```
+
+-   生成描述性统计表格
+
+```{r}
+
+# 生成描述性统计表格
+desc <- bruceR::Describe(overall)
+class(desc)
+str(desc)
+
+# 如果 desc 是列表，尝试提取数据框部分
+if (is.list(desc) && !is.data.frame(desc)) {
+    desc_table <- as.data.frame(desc$desc)  # 根据实际情况调整，可能需要 $desc 或其他键
+} else {
+    desc_table <- as.data.frame(desc)  # 直接转换为数据框
+}
+
+# 四舍五入保留两位小数
+# 找到数值列并应用 round 函数
+numeric_cols <- sapply(desc_table, is.numeric)  # 找出数值列
+desc_table[numeric_cols] <- lapply(desc_table[numeric_cols], round, digits = 2)  # 四舍五入到2位小数
+
+# 转换为 flextable 并保存
+ft <- flextable(desc_table)
+save_as_docx(ft, path = "describe.docx")
+```
+
+```{r}
+# 获取所有列名
+cols <- c(paste0("SJ", 1:8), paste0("PA", 1:5), paste0("NA", 1:5))
+
+# 对每列运行Shapiro检验
+results <- lapply(cols, function(col) {
+  shapiro.test(na.omit(as.numeric(overall[[col]])))
+})
+
+# 命名结果以便查看
+names(results) <- cols
+
+# 查看结果
+print(results)
+```
+
+## 2.2 节点命名
+
+```{r}
+names<-c( "SJB1","SJB2","SJB3","SJB4","SJB5","SJB6","SJB7","SJB8",
+         "NA1","NA2","NA3","NA4","NA5",
+         "PA1","PA2","PA3","PA4","PA5")
+##分组
+overallgroups<-c( "SJB","SJB","SJB","SJB","SJB","SJB","SJB","SJB",
+                  "NA","NA","NA","NA","NA",
+                  "PA","PA","PA","PA","PA")
+```
+
+# 三、冗余分析与LCT
+
+## 3.1 LCT分析
+
+```{r}
+#LCT分析，看适用哪种分析方法
+LCT<-LCT(overall,
+         corr = "cor_auto",
+         seed = 100)
+
+LCT
+```
+
+## 3.2 冗余分析
+
+```{r}
+sum(is.na(overall))
+set.seed(999)
+red1_new <- UVA(overall,reduce.method  = "latent")#n = nrow(overALL)
+red1_new$reduced_data
+summary(red1)
+red1$redundant
+red1$reduced_data
+```
+
+### 3.2.1 合并变量名称
+
+```{r}
+dimnames(red1$reduced_data)
+rows<- c("SJB1","SJB2","SJB3","SJB4","SJB5","SJB6","SJB7","SJB8",
+         "NA1","NA2","NA3","NA4","NA5",
+         "PA1","PA2","PA3","PA4","PA5")
+rows
+cols<- c("SJB6","SJB8",
+         "NA1","NA3","NA4",
+         "PA4","PA5",
+         "PA213","SJB37","SJB12","NA25","SJB45"
+)
+cols
+dimnames(red1$reduced_data)<-list(rownames(red1$reduced_data),cols) #dimnames获得行名和列名 #或者直接使用：colnames(red1$reduced_data) <- cols
+dimnames(red1$reduced_data)
+```
+
+### 3.2.2 画出wTO的图像
+
+```{r}
+wTo <- wTO(red1$network, sign="sign")
+
+network <- qgraph(wTo, threshold=0.25, vsize=7, edge.labels=TRUE, edge.label.cex=0.6, cut=0.25,label.cex=1,repulsion = 0.6,
+                  maximum=0.3, GLratio=1.2, legend.cex=0.6, title='wTO',layout="spring")
+
+```
+
+# 四、network analysis
+
+## 4.1 network estimation
+
+```{r}
+#可视化呈现
+uva_groups<-c( "SJB","SJB",
+                  "NA","NA","NA",
+                  "PA","PA","PA",
+                  "SJB","SJB","NA","SJB")
+pdf("My_High_Quality_Network.pdf", width = 10, height = 10)
+
+
+# --- 步骤2：运行修改后的 qgraph 代码 ---
+# 所有视觉效果的修改都在这里
+qgraph(cor_auto(red1$reduced_data),
+       graph = "glasso", 
+       sampleSize = nrow(overall), 
+       tuning = 0.5,
+       minimum = 0.15,
+       
+       # 核心布局与分组
+       layout = "spring",
+       groups = uva_groups,
+       labels = colnames(red1$reduced_data),
+       
+       # --- “丝滑饱满感”的美化参数 ---
+       # 1. 整体主题
+       theme = "colorblind",   # 使用 theme 替代 palette
+       
+       # 2. 边线样式 (Edges)
+       posCol = "darkblue", # 正相关使用饱满的森林绿
+       negCol = "indianred",   # 负相关使用柔和的印度红
+       esize = 12,             # 增加最强边线的宽度，使其更“饱满”
+       
+       # 3. 节点样式 (Nodes)
+       vsize = 8,              # 节点大小 (可根据需要微调)
+       border.width = 1.5,     # 增加节点边框宽度
+       border.color = "black", # 明确边框为黑色
+       
+       # 4. 移除或恢复默认的视觉参数
+       # fade = TRUE 是默认值，所以删除了 fade=FALSE
+       # negDashed = FALSE 是默认值，所以删除了 negDashed=TRUE
+       # edge.labels = FALSE 是默认值，所以删除了 edge.labels=TRUE
+       legend = FALSE
+)
+
+
+# --- 步骤3：关闭PDF设备并保存文件 ---
+# 这是非常重要的一步，它会完成文件的写入并关闭设备
+dev.off()
+```
+
+## 4.2 中心性指标
+
+### 4.2.1 估计网络
+
+```{r}
+Network<-estimateNetwork(red1$reduced_data,corMethod = "cor_auto",default = "EBICglasso",tuning=0.5)
+class(Network)
+
+myplot<-plot(Network,groups=uva_groups,
+             palette="colorblind",layout="spring",negDashed=TRUE,fade=FALSE,
+             vsize=8,graph="glasso",sampleSize=nrow(overall),tuning=0.5,
+             minimum=0.15,legend=TRUE,legend.cex=0.5,
+             edge.labels=TRUE,
+             edge.label.cex=1,esize=10)
+Network#可以看这个网络的一个小总结
+myplot
+```
+
+### 4.2.2 边线权重的稳定性
+
+```{r}
+bootnet_nonpar <- bootnet(Network, statistics = c("strength","ExpectedInfluence","bridgeExpectedInfluence","edge"),
+                          communities=c("1","1","2","2","2","3","3","3","1","1","2","1"),useCommunities="all",
+                          nBoots = 1000, # number of boot samples
+                          nCores = 8)
+plot(bootnet_nonpar,
+     labels = FALSE,
+     order = "sample")
+```
+
+### 4.2.3 中心性指标
+
+```{r}
+centralityPlot(Network,include = "all",orderBy = "ExpectedInfluence")
+#节点的影响性
+centralityPlot(Network,include = "ExpectedInfluence",orderBy = "ExpectedInfluence")
+cent_results <- centrality(Network)
+str(cent_results)
+```
+
+### 更精美的图片
+
+```{r}
+# 假设 df_influence_sorted 数据框已如之前准备好
+# df_influence <- data.frame(...)
+# df_influence_sorted <- df_influence[order(df_influence$ExpectedInfluence), ]
+# df_influence_sorted$Symptom <- factor(df_influence_sorted$Symptom, levels = df_influence_sorted$Symptom)
+
+
+# --- 定义样式 ---
+bg_color <- "white"
+text_color <- "#333333"
+data_element_color <- "#2A4747"
+grid_line_color <- "#E0E0E0"
+
+# --- 保存为 PDF ---
+pdf("ExpectedInfluence.pdf", width = 8, height = 6)
+
+# --- 绘制 ggplot 图 ---
+# ↓↓↓↓↓↓ 这是最关键的修改之处 ↓↓↓↓↓↓
+p <- ggplot(df_influence_sorted, aes(x = ExpectedInfluence, y = Symptom, group = 1)) +
+  
+  # 1. 绘制连接线 (现在可以正常工作了)
+  geom_line(color = data_element_color, size = 0.8) +
+  
+  # 2. 绘制实心圆点
+  geom_point(color = data_element_color, size = 4.5) +
+  
+  # 3. 设置标题
+  labs(
+    x = "Expected Influence",
+    y = "Nodes"
+  ) +
+  
+  # 4. 设置 X 轴刻度
+  scale_x_continuous(
+    breaks = seq(0, 1.25, by = 0.25),
+    limits = c(0, max(1.25, max(df_influence_sorted$ExpectedInfluence)) * 1.02),
+    expand = c(0, 0)
+  ) +
+  
+  # 5. 应用主题并进行精细调整
+  theme_minimal(base_size = 14, base_family = "sans") +
+  theme(
+    plot.background = element_rect(fill = bg_color, color = NA),
+    panel.background = element_rect(fill = bg_color, color = NA),
+    panel.grid.major.x = element_blank(),
+    panel.grid.minor = element_blank(),
+    panel.grid.major.y = element_line(color = grid_line_color, linetype = "solid", size = 0.5),
+    axis.text = element_text(size = 14, color = text_color),
+    axis.title = element_text(size = 16, color = text_color, face = "plain"),
+    axis.title.y = element_text(margin = margin(r = 15)),
+    axis.title.x = element_text(margin = margin(t = 15)),
+    
+    # 恢复轴线和轴刻度线
+    axis.line = element_line(color = text_color, size = 0.5), 
+    axis.ticks = element_line(color = text_color),
+    
+    plot.margin = margin(t = 15, r = 25, b = 15, l = 25)
+  )
+
+# 打印图表
+print(p)
+
+# 关闭 PDF 设备
+dev.off()
+
+message("Plot saved as ExpectedInfluence_Plot_With_Line_Final.pdf")
+```
+
+### 4.2.4 桥梁的影响性
+
+```{r}
+bridge<-bridge(myplot,communities=c("1","1","2","2","2","3","3","3","1","1","2","1"),useCommunities="all",directed=NULL)
+plot(bridge,include=c("Bridge Expected Influence (1-step)","Bridge Strength"))
+```
+
+### 更精美的图
+
+```{r}
+# --- 步骤 1: 计算 Bridge Centrality ---
+# (这是您提供的代码，我们先运行它)
+# 假设 myplot 和 communities 变量已经存在
+# myplot <- ...
+# communities_vec <- c("1","1","2","2","2","3","3","3","1","1","2","1")
+# bridge_results <- bridge(myplot, communities = communities_vec, useCommunities = "all", directed = NULL)
+
+
+# --- 步骤 2: 提取并准备数据 ---
+# 从 bridge_results 对象中提取 "Bridge Expected Influence" 数据
+# 它是一个命名的数值向量
+bridge_influence_data <- bridge$`Bridge Expected Influence (1-step)`
+
+# 创建一个数据框
+df_bridge_influence <- data.frame(
+  Symptom = names(bridge_influence_data),
+  BridgeInfluence = as.numeric(bridge_influence_data)
+)
+
+# 按照 BridgeInfluence 的值从小到大排序
+df_bridge_influence_sorted <- df_bridge_influence[order(df_bridge_influence$BridgeInfluence), ]
+
+# 将 Symptom 列转换为因子，并设置其水平顺序为排序后的顺序
+# 这样可以确保 Y 轴的显示顺序是正确的
+df_bridge_influence_sorted$Symptom <- factor(
+  df_bridge_influence_sorted$Symptom, 
+  levels = df_bridge_influence_sorted$Symptom
+)
+
+
+# --- 步骤 3: 使用 ggplot2 模板绘图 ---
+# 定义样式 (与之前完全相同)
+bg_color <- "white"
+text_color <- "#333333"
+data_element_color <- "#2A4747"
+grid_line_color <- "#E0E0E0"
+
+# 定义 PDF 文件名和尺寸
+pdf_filename <- "Bridge_Expected_Influence.pdf"
+pdf_width <- 8
+pdf_height <- 6
+
+# --- 保存为 PDF ---
+pdf(pdf_filename, width = pdf_width, height = pdf_height)
+
+# --- 绘制 ggplot 图 ---
+# 使用我们最终确认的模板，只需替换数据框和变量名
+p_bridge <- ggplot(df_bridge_influence_sorted, aes(x = BridgeInfluence, y = Symptom, group = 1)) +
+  
+  # 绘制连接线
+  geom_line(color = data_element_color, size = 0.8) +
+  
+  # 绘制实心圆点
+  geom_point(color = data_element_color, size = 4.5) +
+  
+  # 设置标题 (更新X轴标题以反映数据内容)
+  labs(
+    x = "Bridge Expected Influence",
+    y = "Nodes"
+  ) +
+  
+  # 设置 X 轴刻度 (动态适应新数据的范围)
+  scale_x_continuous(
+    breaks = seq(0, 0.6, by = 0.15),
+    limits = c(0, max(0.6, max(df_bridge_influence_sorted$BridgeInfluence)) * 1.02),
+    expand = c(0, 0)
+  ) +
+  
+  # 应用主题 (与之前完全相同)
+  theme_minimal(base_size = 14, base_family = "sans") +
+  theme(
+    plot.background = element_rect(fill = bg_color, color = NA),
+    panel.background = element_rect(fill = bg_color, color = NA),
+    panel.grid.major.x = element_blank(),
+    panel.grid.minor = element_blank(),
+    panel.grid.major.y = element_line(color = grid_line_color, linetype = "solid", size = 0.5),
+    axis.text = element_text(size = 14, color = text_color),
+    axis.title = element_text(size = 16, color = text_color, face = "plain"),
+    axis.title.y = element_text(margin = margin(r = 15)),
+    axis.title.x = element_text(margin = margin(t = 15)),
+    axis.line = element_line(color = text_color, size = 0.5), 
+    axis.ticks = element_line(color = text_color),
+    plot.margin = margin(t = 15, r = 25, b = 15, l = 25)
+  )
+
+# 打印图表到 PDF
+print(p_bridge)
+
+# 关闭 PDF 设备
+dev.off()
+
+message(paste("Bridge Expected Influence plot saved as", pdf_filename))
+```
+
+### 4.2.5 中心指标稳定性检验
+
+```{r}
+Results2<-bootnet(Network,statistics=c("strength","closeness","betweenness","ExpectedInfluence"),nBoots=1000,
+                  nCores=8,type="case")
+plot(Results2,statistics=c("ExpectedInfluence"))
+#plot(Results2,statistics = c("strength","closeness","betweenness","ExpectedInfluence"))
+#plot(Results2,statistics=c("strength","closeness","betweenness","ExpectedInfluence","Bridge Expected Influence (1-step)"))
+corStability(Results2)
+```
+
+#### brigde中心性指标的稳定性
+
+```{r}
+Results_temp<-bootnet(Network,statistics=c("bridgeExpectedInfluence","ExpectedInfluence"),
+                  nCores=8,type="case",communities=c("1","1","2","2","2","3","3","3","1","1","2","1"),useCommunities="all")
+plot(Results_temp,statistics=c("bridgeExpectedInfluence","ExpectedInfluence"))
+#plot(Results2,statistics = c("strength","closeness","betweenness","ExpectedInfluence"))
+#plot(Results2,statistics=c("strength","closeness","betweenness","ExpectedInfluence","Bridge Expected Influence (1-step)"))
+corStability(Results_temp)
+```
+
+### 4.2.6 差异性检验
+
+```{r}
+##检验节点或者边线之间的差异
+plot(bootnet_nonpar,"edge",labels=FALSE,plot="difference",onlyNonZero = TRUE,order="sample")
+plot(bootnet_nonpar,"strength",plot="difference")
+plot(bootnet_nonpar,"ExpectedInfluence",plot="difference")
+plot(bootnet_nonpar,"bridgeExpectedInfluence",plot="difference")
+```
+
+# 五、 EGA
+
+## 5.1 EGA网络估计
+
+```{r}
+
+set.seed(999)
+ega_network <- EGA(red1$reduced_data, model = "glasso",corr = "cor_auto", algorithm = "louvain", plot.EGA = TRUE,
+                   consensus.iter = 1000, edge.labels=TRUE,
+                   consensus.method = "iterative")
+```
+
+## 5.2 Bootstrap EGA
+
+```{r}
+### Bootstrapped EGA networks
+Sys.time()
+
+boot_ega = bootEGA(red1$reduced_data,
+                   corr = "cor_auto",
+                   model = "glasso", 
+                   type="parametric",
+                   #type = "resampling", 
+                   iter = 1000,
+                   algorithm = "louvain",
+                   typicalStructure = TRUE, 
+                   plot.typicalStructure = TRUE, 
+                   consensus.iter = 1000,
+                   consensus.method = "iterative",
+                   ncores = 3,
+                   seed=999)
+Sys.time()
+```
+
+```{r}
+#pictures
+Labels <- c(variable.names(red1$reduced_data))
+A <- ega_network$network
+B <- boot_ega$typicalGraph$graph
+# --- 步骤1：开启PDF图形设备 ---
+# 因为是两张图并排，所以宽度（width）要设置得比高度（height）大
+pdf("EGA_Comparison.pdf", width = 16, height = 8)
+
+
+# --- 步骤2：准备布局和绘图设置 ---
+
+# 修正：直接使用原始网络矩阵 A 和 B 计算平均布局
+# 我们不再需要运行并覆盖 A 和 B 的那两行错误代码
+diag(A) <- 0
+diag(B) <- 0
+Layout <- qgraph::averageLayout(A, B)
+
+# 设置绘图区域为1行2列，并排显示
+layout(t(1:2))
+
+
+# --- 步骤3：绘制第一张图 (EGA Network) ---
+qgraph::qgraph(A, 
+               layout = Layout, 
+               groups = as.factor(ega_network$wc),
+               title = "EGA Network", 
+               labels = as.factor(Labels),
+               
+               # --- “丝滑饱满感”的美化参数 ---
+               posCol = "darkblue",
+               negCol = "indianred",
+               esize = 20, 
+               vsize = 8,
+               border.width = 1.5,
+               border.color = "black",
+               label.cex = 1.30,
+               theme = "colorblind",
+               legend = FALSE,
+               title.cex = 2.0 # 增大标题字体大小，你可以尝试其他值如 1.5, 2.5 等
+)
+
+# --- 步骤4：绘制第二张图 (Median EGA Network) ---
+qgraph::qgraph(B, 
+               layout = Layout, 
+               groups = as.factor(boot_ega$typicalGraph$wc),
+               title = "Median EGA Network", 
+               labels = as.factor(Labels),
+               
+               # --- 应用完全相同的“丝滑饱满感”参数以保持风格一致 ---
+               posCol = "darkblue",
+               negCol = "indianred",
+               esize = 20, 
+               vsize = 8,
+               border.width = 1.5,
+               border.color = "black",
+               label.cex = 1.30,
+               theme = "colorblind",
+               legend = FALSE,
+               title.cex = 2.0 # 增大标题字体大小，你可以尝试其他值如 1.5, 2.5 等
+)
+
+
+# --- 步骤5：关闭PDF设备并保存文件 ---
+dev.off()
+
+```
+
+### 5.2.1 factor和稳定性检验
+
+```{r}
+#loadings
+summary(ega_network)
+#net.loads(ega_network)$std
+net.loads(boot_ega$EGA)$std
+
+boot_ega$summary.table # summary table
+boot_ega$frequency # bE likelihood of dims 
+### bE item stability
+#boot_ega_stability_comb = itemStability(boot_ega, ega_network$wc, 
+#                                       item.freq = 0, # could be set to 0.1
+#                                       plot.item.rep = T)
+boot_ega_stability_comb = itemStability(boot_ega, ega_network$wc, 
+                                        item.freq = 0, # could be set to 0.1
+                                        IS.plot = TRUE
+                                       )
+
+#sc = dimStability(boot_ega, ega_network$wc, 
+#                                       item.freq = 0, # could be set to 0.1
+#                                      plot.item.rep = T)
+###
+
+boot_ega_stability_comb$plot
+
+boot_ega_stability_comb$item.stability
+
+##dimensionStability
+boot_ega_stability_comb_dim = dimensionStability(boot_ega, ega_network$wc, 
+                                                 IS.plot = TRUE)
+boot_ega_stability_comb_dim$dimension.stability
+#boot_ega_stability_comb$plot.itemStability # plot item stability replication
+#boot_ega_stability_comb$item.replication # bE item replication
+
+#boot_ega_stability_comb$item.stability # item replication in dims
+```
+
+#### IS.plot报错后使用原始数据直接画图
+
+```{r}
+# 加载必要的包
+library(ggplot2)
+library(tidyr)
+library(dplyr)
+library(tibble)
+
+# 1. 假设 itemStability 的结果已存在
+# boot_ega_stability_comb <- itemStability(...)
+
+# 2. 从正确路径提取原始数据矩阵
+item_stability_matrix <- boot_ega_stability_comb[["item.stability"]][["all.dimensions"]]
+
+# ==============================================================================
+# ||                      *** 最终的、修正后的节点列表 ***                     ||
+# ||                                                                          ||
+# ||  这里使用了你数据中【真实】的节点名称（SJB 而不是 SJ）。                 ||
+# ||  这是解决所有问题的关键。                                               ||
+# ==============================================================================
+
+# **第1步：定义【全部】节点和它们的【正确】顺序 (从上到下)**
+node_order_manual <- c("SJB12", "SJB6", "SJB8", "NA1", "NA25", "NA3", "NA4", 
+                       "PA213", "PA4", "PA5", "SJB37", "SJB45")
+
+# ==============================================================================
+# ||                  (下面的代码是正确的，无需再做任何修改)                   ||
+# ==============================================================================
+
+# **第2步：创建【完整】的数据集，以构建正确的坐标轴**
+plot_data_full <- as.data.frame(item_stability_matrix) %>%
+  rownames_to_column(var = "Node") %>%
+  pivot_longer(
+    cols = -Node,
+    names_to = "Community",
+    values_to = "Value"
+  ) %>%
+  # 关键：现在 Node 列中的 "SJB12" 等名称可以正确匹配到 node_order_manual 中了
+  filter(Node %in% node_order_manual) %>%
+  mutate(Node = factor(Node, levels = rev(node_order_manual)))
+
+# **第3步：创建【过滤后】的数据集，用于绘制色块和文本**
+plot_data_filtered <- plot_data_full %>%
+  filter(Value > 0) %>%
+  mutate(Label = if_else(Value == 1, "1", format(round(Value, 3), nsmall = 3)))
+
+# 4. 定义颜色方案
+my_colors <- c(
+  "1" = "#f89086",
+  "2" = "#a9d5e6",
+  "3" = "#d9e099"
+)
+
+# 5. 使用稳健的 ggplot2 逻辑绘图
+ggplot(plot_data_full, aes(x = Community, y = Node)) +
+  geom_tile(data = plot_data_filtered, aes(fill = Community, alpha = Value), color = "white", linewidth = 0.5) +
+  geom_text(data = plot_data_filtered, aes(label = Label), color = "black", size = 4) +
+  scale_fill_manual(name = "Communities", values = my_colors) +
+  scale_alpha_continuous(range = c(0.4, 1.0), guide = "none") +
+  labs(x = NULL, y = "Node") +
+  theme_minimal(base_size = 14) +
+  theme(
+    axis.text.x = element_blank(),
+    axis.ticks = element_blank(),
+    axis.title.y = element_text(face = "bold", margin = margin(r = 10)),
+    panel.grid = element_blank(),
+    legend.position = "top",
+    legend.justification = "left",
+    legend.title = element_text(face = "bold")
+  )
+```
+
+# 六、图像拼接
+
+```{r}
+
+library(magick)
+library(rsvg)
+# Corrected Refined Option 2: 实现“A和BC的高相等，A的宽是B,C的二倍”
+
+# Set desired widths
+# Target width for individual plots B and C
+width_for_BC <- 900 # 你可以调整这个值，例如 800, 1000 等，来控制B和C的宽度
+
+# Target width for plot A: must be exactly twice B/C's width
+width_for_A <- width_for_BC * 2 # A的宽度是B,C宽度的二倍 (例如 1800)
+
+# Read images with specified widths
+# 此时，它们的原始高度将根据指定的宽度等比例缩放
+img1_original <- image_read_svg("My_High_Quality_Network.svg", width = width_for_A)
+img2_original <- image_read_svg("ExpectedInfluence.svg", width = width_for_BC)
+img3_original <- image_read_svg("Bridge_Expected_Influence.svg", width = width_for_BC)
+
+# Add labels
+imgA_labeled <- image_annotate(img1_original, "A", size = 60, gravity = "NorthWest", color = "black")
+imgB_labeled <- image_annotate(img2_original, "B", size = 60, gravity = "NorthWest", color = "black")
+imgC_labeled <- image_annotate(img3_original, "C", size = 60, gravity = "NorthWest", color = "black")
+
+# --- 关键步骤：计算一个统一的高度，使所有图的最终高度一致 ---
+# 获取各图在当前宽度下的等比例缩放高度
+height_A_prop <- image_info(imgA_labeled)$height
+height_B_prop <- image_info(imgB_labeled)$height
+height_C_prop <- image_info(imgC_labeled)$height
+
+# 确定一个统一的高度，取这三个原始高度中的最大值。
+# 这样可以确保所有图像都能完整显示，较矮的图像会被透明填充到这个高度。
+unified_target_height <- max(height_A_prop, height_B_prop, height_C_prop)
+
+# --- 2. 对 A, B, C 进行画布扩展 (padding) 和居中，使它们达到目标宽度和统一高度 ---
+
+# 为 imgA_labeled 创建扩展几何字符串
+geometry_A_padded <- paste0(width_for_A, "x", unified_target_height)
+imgA_padded <- image_extent(imgA_labeled,
+                            geometry = geometry_A_padded,
+                            gravity = "center", # 居中显示图像
+                            color = "none")      # 使用透明填充
+
+# 为 imgB_labeled 和 imgC_labeled 创建扩展几何字符串
+geometry_BC_padded <- paste0(width_for_BC, "x", unified_target_height)
+imgB_padded <- image_extent(imgB_labeled,
+                            geometry = geometry_BC_padded,
+                            gravity = "center", # 居中显示图像
+                            color = "none")      # 使用透明填充
+imgC_padded <- image_extent(imgC_labeled,
+                            geometry = geometry_BC_padded,
+                            gravity = "center", # 居中显示图像
+                            color = "none")      # 使用透明填充
+
+# --- 3. 拼接图像 ---
+
+# 1. 先将填充后的 B 和 C 水平拼接，形成底部的行
+# bottom_row 的尺寸将是 (width_for_BC * 2) x unified_target_height
+bottom_row <- image_append(c(imgB_padded, imgC_padded), stack = FALSE)
+
+# 2. 再将填充后的 A (顶部) 与 bottom_row (底部) 垂直拼接
+# 此时 imgA_padded 和 bottom_row 的宽度和高度都严格符合要求，所以拼接会完美对齐。
+combined_labeled_v2_final <- image_append(c(imgA_padded, bottom_row), stack = TRUE)
+
+# --- 保存最终图像 ---
+# 可以输出为PNG, PDF 或 SVG，根据你的需求选择扩展名
+# 例如保存为PNG:
+image_write(combined_labeled_v2_final, "Figure1_Combined_A_over_BC_final.png")
+```
+
+```{r}
+img1 <- image_read_svg("My_High_Quality_Network.svg", width = 750)
+img2 <- image_read_svg("ExpectedInfluence.svg", width = 1000)
+img3 <- image_read_svg("Bridge_Expected_Influence.svg", width = 1000)
+
+# 拼接图像（左右排列）
+combined <- image_append(c(img1, img2, img3), stack = TRUE)
+
+# 添加标签 A、B（可选）
+imgA <- image_annotate(img1, "A", size = 60, gravity = "NorthWest", color = "black")
+imgB <- image_annotate(img2, "B", size = 60, gravity = "NorthWest", color = "black")
+imgC <- image_annotate(img3, "C", size = 60, gravity = "NorthWest", color = "black")
+combined_labeled <- image_append(c(imgA, imgB, imgC), stack = FALSE)
+
+# 保存最终图像
+image_write(combined_labeled, "Figure1_Combined.png")
+```
